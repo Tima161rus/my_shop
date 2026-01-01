@@ -1,0 +1,72 @@
+services:
+  redis:
+    image: redis:8-alpine
+    container_name: test-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --bind 0.0.0.0 --protected-mode no --appendonly yes
+
+  postgres:
+    image: postgres:15
+    container_name: my_postgres
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: my_postgress
+      POSTGRES_DB: fastapi_db
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  elasticsearch: 
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.5.3
+    container_name: elasticsearch
+    restart: unless-stopped
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+
+  nats:
+    image: nats:latest
+    container_name: test-nats
+    restart: unless-stopped
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  celery:
+    image: python:3.12-slim
+    container_name: test-celery
+    restart: unless-stopped
+    working_dir: /app
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+      - postgres
+      - nats
+    environment:
+      PYTHONUNBUFFERED: '1'
+      CELERY_BROKER_URL: "redis://redis:6379/1"
+      CELERY_RESULT_BACKEND: "redis://redis:6379/2"
+      DB_URL: "postgresql+asyncpg://postgres:my_postgress@postgres:5432/fastapi_db"
+      NATS_URL: "nats://nats:4222"
+    command: bash -c "pip install -r requirements.txt && celery -A app.core.service.celery.celery_app worker --loglevel=info"
+
+volumes:
+  redis-data:
+  postgres-data:
+  elasticsearch_data:
